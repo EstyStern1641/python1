@@ -1,0 +1,19 @@
+﻿# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PyCharm
+.idea/
+
+# Node
+node_modules/
+
+# סודות
+.env
+*.env
+
+# מערכת
+.DS_Store
+Thumbs.db
