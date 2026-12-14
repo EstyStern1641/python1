@@ -1,7 +1,7 @@
 import os
 from datetime import date, datetime
 from typing import Literal, Optional
-
+from fastapi.middleware.cors import CORSMiddleware
 import bcrypt
 import psycopg2
 from dotenv import load_dotenv
@@ -11,15 +11,25 @@ from psycopg2 import errors
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, EmailStr, Field
 
+load_dotenv()
+
 from security import create_access_token, get_current_user
 
-load_dotenv()
 
 app = FastAPI()
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 # העמודות שמותר להחזיר ללקוח — בכוונה בלי password_hash
 USER_COLUMNS = "id, name, email, role, is_active, created_at"
 
+TaskStatus = Literal["todo", "in_progress", "done"]
+TaskPriority = Literal["low", "medium", "high"]
 
 # ---------- מודלים ----------
 class Token(BaseModel):
@@ -52,8 +62,8 @@ class ProjectCreate(BaseModel):
 class TaskCreate(BaseModel):
     title: str
     description: Optional[str] = None
-    status: Optional[str] = "todo"
-    priority: Optional[str] = "medium"
+    status: TaskStatus = "todo"
+    priority: TaskPriority = "medium"
     user_id: Optional[int] = None
     project_id: Optional[int] = None
     due_date: Optional[date] = None
@@ -63,8 +73,8 @@ class TaskCreate(BaseModel):
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
-    status: Optional[str] = None
-    priority: Optional[str] = None
+    status: Optional[TaskStatus] = None
+    priority: Optional[TaskPriority] = None
     user_id: Optional[int] = None
     project_id: Optional[int] = None
     due_date: Optional[date] = None
@@ -153,8 +163,7 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                "SELECT id, role, is_active, password_hash FROM users WHERE email = %s",
-                (form.username,),
+                "SELECT id, role, is_active, password_hash FROM users WHERE lower(email) = lower(%s)",                (form.username,),
             )
             row = cur.fetchone()
     finally:
