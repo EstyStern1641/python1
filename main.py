@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 load_dotenv()
 
-from security import create_access_token, get_current_user
+from security import create_access_token, create_refresh_token, decode_token, get_current_user
 
 
 app = FastAPI()
@@ -34,7 +34,12 @@ TaskPriority = Literal["low", "medium", "high"]
 # ---------- מודלים ----------
 class Token(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
 
 
 class UserCreate(BaseModel):
@@ -179,8 +184,47 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     if not row["is_active"]:
         raise HTTPException(403, "המשתמש אינו פעיל")
 
-    token = create_access_token(row["id"], row["role"])
-    return {"access_token": token, "token_type": "bearer"}
+    return {
+        "access_token": create_access_token(row["id"], row["role"]),
+        "refresh_token": create_refresh_token(row["id"], row["role"]),
+        "token_type": "bearer",
+    }
+
+
+@app.post("/refresh", response_model=Token)
+def refresh(body: RefreshRequest):
+    # בלי get_current_user: הקליינט קורא לכאן בדיוק כשה-access token פג
+    payload = decode_token(body.refresh_token, "refresh")
+
+    # קוראים מחדש מה-DB: אם התפקיד השתנה או שהמשתמש הושבת — זה ייקלט כאן
+    conn = get_db()
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT id, role, is_active FROM users WHERE id = %s",
+                (int(payload["sub"]),),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+
+    if not row or not row["is_active"]:
+        raise HTTPException(
+            status_code=401,
+            detail="המשתמש אינו קיים או אינו פעיל",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return {
+        "access_token": create_access_token(row["id"], row["role"]),
+        "refresh_token": create_refresh_token(row["id"], row["role"]),
+        "token_type": "bearer",
+    }
+
+
+@app.get("/me", response_model=UserResponse)
+def get_me(current=Depends(get_current_user)):
+    """המשתמש המחובר — הקליינט משתמש בזה כדי לדעת מי מחובר ומה התפקיד שלו."""
+    return current
 
 
 # ---------- משתמשים ----------

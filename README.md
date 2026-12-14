@@ -98,7 +98,7 @@ UPDATE users SET role = 'secretary' WHERE email = 'מייל_של_המזכיר';
 curl.exe -X POST http://127.0.0.1:8000/login -d "username=המייל&password=הסיסמה"
 ```
 
-התשובה מכילה `access_token`. שולחים אותו בכותרת `Authorization` בכל קריאה:
+התשובה מכילה `access_token` ו-`refresh_token`. את ה-`access_token` שולחים בכותרת `Authorization` בכל קריאה:
 
 ```
 curl.exe http://127.0.0.1:8000/tasks -H "Authorization: Bearer <הטוקן>"
@@ -110,16 +110,22 @@ curl.exe http://127.0.0.1:8000/tasks -H "Authorization: Bearer <הטוקן>"
 curl.exe -X POST http://127.0.0.1:8000/tasks -H "Authorization: Bearer <הטוקן>" -H "Content-Type: application/json" -d "{\"title\": \"משימה ראשונה\"}"
 ```
 
-הטוקן תקף שעה. אחרי שפג תוקפו יש להתחבר שוב.
+ה-`access_token` תקף 15 דקות. ה-`refresh_token` תקף 7 ימים, ומשמש רק לקבלת זוג טוקנים חדש בלי להתחבר שוב:
+
+```
+curl.exe -X POST http://127.0.0.1:8000/refresh -H "Content-Type: application/json" -d "{\"refresh_token\": \"<ה-refresh_token>\"}"
+```
 
 ## רשימת הקריאות
 
-כל הקריאות, מלבד `/register` ו-`/login`, דורשות טוקן.
+כל הקריאות, מלבד `/register`, `/login` ו-`/refresh`, דורשות טוקן.
 
 | שיטה | כתובת | מנהל | מזכיר | משתמש |
 |---|---|---|---|---|
 | POST | `/register` | פתוח לכולם | | |
 | POST | `/login` | פתוח לכולם | | |
+| POST | `/refresh` | פתוח (עם refresh token בגוף הבקשה) | | |
+| GET | `/me` | כן | כן | כן (מחזיר את המשתמש המחובר) |
 | GET | `/users` | כן | כן | 403 |
 | GET | `/users/{id}` | כל משתמש | כל משתמש | רק את עצמו |
 | DELETE | `/users/{id}` | כן | 403 | 403 |

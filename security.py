@@ -10,38 +10,56 @@ from jose import JWTError, jwt
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 # tokenUrl מצביע על נקודת הקצה שמנפיקה את הטוקן (חשוב ל-/docs)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 
-def create_access_token(user_id: int, role: str,
-                        expires_minutes: int = ACCESS_TOKEN_EXPIRE_MINUTES) -> str:
+def _create_token(user_id: int, role: str, token_type: str, lifetime: timedelta) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),          # JWT spec: sub הוא מחרוזת
         "role": role,
+        "type": token_type,           # "access" או "refresh"
         "iat": now,
-        "exp": now + timedelta(minutes=expires_minutes),
+        "exp": now + lifetime,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> dict:
+def create_access_token(user_id: int, role: str) -> str:
+    return _create_token(user_id, role, "access",
+                         timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+
+
+def create_refresh_token(user_id: int, role: str) -> str:
+    return _create_token(user_id, role, "refresh",
+                         timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS))
+
+
+def decode_token(token: str, expected_type: str) -> dict:
     try:
-        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="טוקן לא תקין או שפג תוקפו",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if payload.get("type") != expected_type:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="סוג טוקן שגוי",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
 
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
     """תלות לשימוש בכל נקודת קצה מוגנת — מחזירה את שורת המשתמש מה-DB."""
-    payload = decode_access_token(token)
+    payload = decode_token(token, "access")
     user_id = payload.get("sub")
     if user_id is None:
         raise HTTPException(401, "טוקן חסר מזהה משתמש",
